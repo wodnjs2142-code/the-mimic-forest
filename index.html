@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>The mimic Forest</title>
+    <style>
+        body {
+            background-color: #121212;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+        }
+        #header-container {
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        h2 {
+            margin: 0 0 5px 0;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            font-size: 36px;
+            color: #fff;
+            text-shadow: 0 0 10px rgba(34, 197, 94, 0.6), 0 0 20px rgba(34, 197, 94, 0.4);
+        }
+        
+        /* 스피드런 타이머 스타일 */
+        #timer-container {
+            font-size: 24px;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            color: #eab308;
+            margin-bottom: 15px;
+            text-shadow: 0 0 8px rgba(234, 179, 8, 0.5);
+            letter-spacing: 1px;
+        }
+
+        /* 메인 게임 프레임 */
+        #game-container {
+            position: relative;
+            width: 1000px;
+            height: 800px;
+            background: #1e1e1e linear-gradient(145deg, #151515, #252525);
+            border: 14px solid #3a3a3a;
+            border-radius: 6px;
+            box-shadow: inset 0 0 80px rgba(0,0,0,0.95), 0 12px 40px rgba(0,0,0,0.8);
+        }
+        /* 인게임 기반 끝이 둥근 형태의 캡슐 핀 스타일 */
+        .node {
+            position: absolute;
+            width: 65px;
+            height: 34px;
+            display: flex;
+            align-items: center;
+            font-weight: bold;
+            font-size: 13px;
+            cursor: pointer;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.6);
+            z-index: 10;
+            color: #000;
+            text-shadow: 0 1px 1px rgba(255,255,255,0.3);
+            transition: transform 0.1s;
+        }
+        .node.side-left {
+            border-radius: 0 17px 17px 0;
+            justify-content: flex-start;
+            padding-left: 15px;
+            box-sizing: border-box;
+        }
+        .node.side-right {
+            border-radius: 17px 0 0 17px;
+            justify-content: flex-end;
+            padding-right: 15px;
+            box-sizing: border-box;
+        }
+        .node:hover { transform: scale(1.08); }
+        .node.connected {
+            cursor: default;
+            opacity: 0.85;
+            transform: none;
+        }
+        #svg-canvas {
+            position: absolute;
+            top: 0; left: 0; 
+            width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 2;
+        }
+        
+        /* 최종 완료 시 나타날 다시하기 버튼 */
+        #restart-btn {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 16px 40px;
+            background-color: #22c55e;
+            border: none;
+            color: white;
+            font-weight: bold;
+            font-size: 20px;
+            letter-spacing: 2px;
+            border-radius: 8px;
+            cursor: pointer;
+            display: none;
+            box-shadow: 0 0 20px rgba(34,197,94,0.6);
+            z-index: 40;
+            transition: background-color 0.2s, transform 0.2s;
+        }
+        #restart-btn:hover { 
+            background-color: #16a34a;
+            transform: translate(-50%, -50%) scale(1.05);
+        }
+        
+        /* 맨 밑 제작자 표시 스타일 */
+        #footer-container {
+            margin-top: 25px;
+            font-size: 16px;
+            color: #e5e7eb;
+            letter-spacing: 2px;
+            font-weight: 500;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .spark {
+            position: absolute;
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 20;
+            animation: explode 0.4s ease-out forwards;
+        }
+        @keyframes explode {
+            0% { transform: translate(0, 0) scale(1); opacity: 1; }
+            100% { transform: translate(var(--mx), var(--my)) scale(0); opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="header-container">
+        <h2>The mimic Forest</h2>
+    </div>
+
+    <div id="timer-container">TIME - 00:00.00</div>
+
+    <div id="game-container">
+        <svg id="svg-canvas"></svg>
+        <button id="restart-btn" onclick="restartGame()">다시하기</button>
+    </div>
+
+    <div id="footer-container">
+        제작자 : 우림
+    </div>
+
+<script>
+    let container, svg, restartBtn, timerDisplay;
+
+    let currentStage = 1;
+    let isDragging = false;
+    let startNode = null;
+    let currentLine = null;
+    let connections = [];
+    
+    // 타이머 관련 변수
+    let startTime = null;
+    let timerInterval = null;
+    let isTimerRunning = false;
+
+    const wireCounts = { 1: 5, 2: 6, 3: 7 };
+    const romanNumerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+    
+    // 연결 선 두께 설정 (기존 14에서 20으로 한층 더 두껍게 확장)
+    const WIRE_THICKNESS = "20";
+
+    const colorStyleMap = {
+        1: { bg: "#0d9488", border: "2px solid #2dd4bf" },
+        2: { bg: "#b91c1c", border: "2px solid #f87171" },
+        3: { bg: "#6d28d9", border: "2px solid #a78bfa" },
+        4: { bg: "#b45309", border: "2px solid #fbbf24" },
+        5: { bg: "#ea580c", border: "2px solid #ff7849" },
+        6: { bg: "#0284c7", border: "2px solid #38bdf8" },
+        7: { bg: "#16a34a", border: "2px solid #4ade80" }
+    };
+
+    function getColorStyle(id) {
+        return colorStyleMap[id] || { bg: "#52525b", border: "2px solid #a1a1aa" };
+    }
+
+    let audioCtx = null;
+    function playSound(type) {
+        try {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            
+            if (type === 'connect') {
+                osc.type = 'sine'; osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.15);
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+            } else if (type === 'fail') {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(140, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+            } else if (type === 'win') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(523.25, audioCtx.currentTime);
+                osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.1);
+                osc.frequency.setValueAtTime(783.99, audioCtx.currentTime + 0.2);
+                osc.frequency.setValueAtTime(1046.50, audioCtx.currentTime + 0.3);
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.6);
+                osc.start(); osc.stop(audioCtx.currentTime + 0.6);
+            }
+        } catch (e) { }
+    }
+
+    function startTimer() {
+        if (isTimerRunning) return;
+        isTimerRunning = true;
+        startTime = performance.now();
+        timerInterval = requestAnimationFrame(updateTimer);
+    }
+
+    function stopTimer() {
+        isTimerRunning = false;
+        cancelAnimationFrame(timerInterval);
+    }
+
+    function resetTimerDisplay() {
+        if (timerDisplay) timerDisplay.innerHTML = "TIME - 00:00.00";
+    }
+
+    function updateTimer() {
+        if (!isTimerRunning) return;
+        const now = performance.now();
+        const elapsed = now - startTime;
+
+        const minutes = Math.floor(elapsed / 60000);
+        const seconds = Math.floor((elapsed % 60000) / 1000);
+        const milliseconds = Math.floor((elapsed % 1000) / 10);
+
+        const minStr = minutes.toString().padStart(2, '0');
+        const secStr = seconds.toString().padStart(2, '0');
+        const msStr = milliseconds.toString().padStart(2, '0');
+
+        if (timerDisplay) {
+            timerDisplay.innerHTML = `TIME - ${minStr}:${secStr}.${msStr}`;
+        }
+        timerInterval = requestAnimationFrame(updateTimer);
+    }
+
+    function createSparks(x, y, color) {
+        for (let i = 0; i < 15; i++) {
+            const spark = document.createElement('div');
+            spark.className = 'spark';
+            spark.style.left = x + 'px'; spark.style.top = y + 'px';
+            spark.style.backgroundColor = color;
+            spark.style.boxShadow = `0 0 8px ${color}`;
+            const angle = Math.random() * Math.PI * 2;
+            const distance = Math.random() * 60 + 20;
+            spark.style.setProperty('--mx', Math.cos(angle) * distance + 'px');
+            spark.style.setProperty('--my', Math.sin(angle) * distance + 'px');
+            container.appendChild(spark);
+            setTimeout(() => spark.remove(), 400);
+        }
+    }
+
+    function getNodeCenter(el) {
+        return {
+            x: el.offsetLeft + el.offsetWidth / 2,
+            y: el.offsetTop + el.offsetHeight / 2
+        };
+    }
+
+    function shuffle(array) {
+        return array.sort(() => Math.random() - 0.5);
+    }
+
+    function initStage(stage) {
+        if (!container || !svg) {
+            bindElements();
+            if (!container || !svg) return;
+        }
+        
+        container.querySelectorAll('.node').forEach(n => n.remove());
+        svg.querySelectorAll('line').forEach(l => l.remove());
+        connections = [];
+        isDragging = false;
+        startNode = null;
+        if(currentLine) { currentLine.remove(); currentLine = null; }
+        if(restartBtn) restartBtn.style.display = 'none';
+
+        const count = wireCounts[stage];
+        const containerHeight = 800; 
+        
+        let padding = 200; 
+        if (stage === 2) padding = 130; 
+        if (stage === 3) padding = 65;  
+
+        const availableHeight = containerHeight - (padding * 2);
+        const interval = availableHeight / (count - 1);
+
+        // 왼쪽과 오른쪽 모두 완벽한 랜덤 셔플 적용 (무한 변형 보장)
+        let leftIds = [];
+        for(let i = 1; i <= count; i++) leftIds.push(i);
+        shuffle(leftIds);
+
+        // 왼쪽 단자 배치
+        leftIds.forEach((id, index) => {
+            const node = document.createElement('div');
+            node.className = `node side-left`;
+            node.style.top = `${padding + (index * interval) - 17}px`; 
+            node.style.left = `0px`; 
+            
+            const styleData = getColorStyle(id);
+            node.style.backgroundColor = styleData.bg;
+            node.style.border = styleData.border;
+            
+            node.setAttribute('data-id', id);
+            node.setAttribute('data-side', 'left');
+            node.innerHTML = romanNumerals[id-1] || id;
+            bindNodeEvents(node);
+            container.appendChild(node);
+        });
+
+        // 오른쪽 단자 배치 (왼쪽과 완전히 다르게 한 번 더 셔플)
+        let rightIds = [...leftIds];
+        shuffle(rightIds);
+
+        rightIds.forEach((id, index) => {
+            const node = document.createElement('div');
+            node.className = `node side-right`;
+            node.style.top = `${padding + (index * interval) - 17}px`; 
+            node.style.right = `0px`; 
+            
+            const styleData = getColorStyle(id);
+            node.style.backgroundColor = styleData.bg;
+            node.style.border = styleData.border;
+            
+            node.setAttribute('data-id', id);
+            node.setAttribute('data-side', 'right');
+            node.innerHTML = romanNumerals[id-1] || id;
+            bindNodeEvents(node);
+            container.appendChild(node);
+        });
+    }
+
+    function bindNodeEvents(node) {
+        node.addEventListener('mousedown', (e) => {
+            if(node.classList.contains('connected')) return;
+            
+            // 첫 드래그 시도 시 스피드런 타이머 작동 시작
+            if (!isTimerRunning && currentStage === 1 && connections.length === 0) {
+                startTimer();
+            }
+
+            isDragging = true; 
+            startNode = node;
+            
+            connections = connections.filter(conn => {
+                if (conn.startEl === node || conn.endEl === node) {
+                    conn.endEl.classList.remove('connected');
+                    conn.startEl.classList.remove('connected');
+                    return false;
+                }
+                return true;
+            });
+            drawAllLines();
+
+            const center = getNodeCenter(node);
+            const sId = node.getAttribute('data-id');
+            currentLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            currentLine.setAttribute('x1', center.x); currentLine.setAttribute('y1', center.y);
+            currentLine.setAttribute('x2', center.x); currentLine.setAttribute('y2', center.y);
+            currentLine.setAttribute('stroke', getColorStyle(sId).bg); 
+            currentLine.setAttribute('stroke-width', WIRE_THICKNESS); 
+            currentLine.setAttribute('stroke-linecap', 'round');
+            svg.appendChild(currentLine);
+        });
+    }
+
+    window.addEventListener('mousemove', (e) => {
+        if (!isDragging || !currentLine || !container) return;
+        const cRect = container.getBoundingClientRect();
+        const mouseX = e.clientX - cRect.left;
+        const mouseY = e.clientY - cRect.top;
+        currentLine.setAttribute('x2', mouseX);
+        currentLine.setAttribute('y2', mouseY);
+    });
+
+    window.addEventListener('mouseup', (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        if (currentLine) { currentLine.remove(); currentLine = null; }
+
+        const targetEl = document.elementFromPoint(e.clientX, e.clientY);
+        if (targetEl && targetEl.classList.contains('node') && targetEl !== startNode && !targetEl.classList.contains('connected')) {
+            const sSide = startNode.getAttribute('data-side');
+            const tSide = targetEl.getAttribute('data-side');
+            const sId = startNode.getAttribute('data-id');
+            const tId = targetEl.getAttribute('data-id');
+
+            if (sSide !== tSide && sId === tId) {
+                startNode.classList.add('connected');
+                targetEl.classList.add('connected');
+                const targetColor = getColorStyle(sId).bg;
+                connections.push({ id: sId, startEl: startNode, endEl: targetEl, color: targetColor });
+                playSound('connect');
+                const tCenter = getNodeCenter(targetEl);
+                createSparks(tCenter.x, tCenter.y, targetColor);
+                drawAllLines();
+                checkWin();
+            } else { playSound('fail'); }
+        }
+        startNode = null;
+    });
+
+    function drawAllLines() {
+        if (!svg) return;
+        svg.querySelectorAll('line').forEach(l => l.remove());
+        connections.forEach(conn => {
+            const p1 = getNodeCenter(conn.startEl);
+            const p2 = getNodeCenter(conn.endEl);
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', p1.x); line.setAttribute('y1', p1.y);
+            line.setAttribute('x2', p2.x); line.setAttribute('y2', p2.y);
+            line.setAttribute('stroke', conn.color); 
+            line.setAttribute('stroke-width', WIRE_THICKNESS);
+            line.setAttribute('stroke-linecap', 'round');
+            svg.appendChild(line);
+        });
+    }
+
+    function checkWin() {
+        if (connections.length === wireCounts[currentStage]) {
+            playSound('win');
+            if (currentStage < 3) {
+                // 한 구역을 깨자마자 딜레이 없이 즉시 랜덤 셔플된 다음 구역 가동
+                currentStage++;
+                setTimeout(() => {
+                    initStage(currentStage);
+                }, 10);
+            } else {
+                // 최종 파트 완료 시 스피드런 타이머 스톱 및 다시하기 제공
+                stopTimer();
+                if(restartBtn) restartBtn.style.display = 'block';
+            }
+        }
+    }
+
+    // 게임 처음부터 새롭게 다시작작 (전선 무작위 랜덤 셔플 + 타이머 초기화)
+    window.restartGame = function() {
+        stopTimer();
+        resetTimerDisplay();
+        currentStage = 1;
+        initStage(currentStage);
+    }
+
+    function bindElements() {
+        container = document.getElementById('game-container');
+        svg = document.getElementById('svg-canvas');
+        restartBtn = document.getElementById('restart-btn');
+        timerDisplay = document.getElementById('timer-container');
+    }
+
+    function startup() {
+        bindElements();
+        initStage(currentStage);
+        window.removeEventListener('load', startup);
+        document.removeEventListener('DOMContentLoaded', startup);
+    }
+
+    document.addEventListener("DOMContentLoaded", startup);
+    window.addEventListener('load', startup);
+    window.addEventListener('resize', () => { if (svg) drawAllLines(); });
+    
+    setTimeout(() => {
+        if (!container || container.children.length <= 1) {
+            startup();
+        }
+    }, 100);
+</script>
+</body>
+</html>
